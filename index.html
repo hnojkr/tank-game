@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Hra Tanky - Retro 80s Arcade</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            background-color: #050505;
+            color: #00ff00;
+            font-family: 'Press Start 2P', monospace;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            overflow: hidden;
+            background: radial-gradient(circle, #151515 0%, #050505 100%);
+        }
+
+        h1 {
+            text-align: center;
+            font-size: 24px;
+            margin-bottom: 15px;
+            color: #ff00ff;
+            text-shadow: 3px 3px #00ffff;
+            letter-spacing: 2px;
+        }
+
+        #ui-container {
+            width: 800px;
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 10px;
+            font-size: 11px;
+            text-shadow: 2px 2px #000;
+            line-height: 1.4;
+        }
+
+        .player-info {
+            padding: 5px 10px;
+        }
+
+        #p1-info { color: #00ffff; }
+        #p2-info { color: #ff00ff; }
+
+        #game-wrapper {
+            position: relative;
+            border: 4px solid #ffffff;
+            box-shadow: 0 0 20px rgba(255, 255, 255, 0.2);
+        }
+
+        canvas {
+            background-color: #000000;
+            display: block;
+        }
+
+        #game-over-screen {
+            display: none;
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.85);
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+        }
+
+        #winner-text {
+            font-size: 28px;
+            color: #ffff00;
+            margin-bottom: 30px;
+            text-shadow: 4px 4px #ff0000;
+            animation: blink 0.8s infinite alternate;
+        }
+
+        button {
+            font-family: 'Press Start 2P', monospace;
+            font-size: 16px;
+            background-color: #00ff00;
+            color: #000;
+            border: none;
+            padding: 15px 30px;
+            cursor: pointer;
+            box-shadow: 4px 4px 0px #00aa00;
+            transition: all 0.1s;
+        }
+
+        button:hover {
+            background-color: #00ff66;
+            transform: translate(-2px, -2px);
+            box-shadow: 6px 6px 0px #00aa00;
+        }
+
+        button:active {
+            transform: translate(2px, 2px);
+            box-shadow: 2px 2px 0px #00aa00;
+        }
+
+        .controls-hint {
+            margin-top: 15px;
+            font-size: 9px;
+            color: #888;
+            text-align: center;
+            line-height: 1.6;
+            width: 800px;
+        }
+
+        @keyframes blink {
+            from { opacity: 1; }
+            to { opacity: 0.4; }
+        }
+    </style>
+</head>
+<body>
+
+    <h1>HRA TANKY</h1>
+
+    <div id="ui-container">
+        <div id="p1-info">
+            Hráč 1 (Vlevo)<br>
+            Skóre: <span id="p1-score">0</span>/10<br>
+            Munice: <span id="p1-ammo">20</span><br>
+            <span id="p1-status" style="font-size: 9px; color: #fff;"></span>
+        </div>
+        <div id="p2-info" style="text-align: right;">
+            Hráč 2 (Vpravo)<br>
+            Skóre: <span id="p2-score">0</span>/10<br>
+            Munice: <span id="p2-ammo">20</span><br>
+            <span id="p2-status" style="font-size: 9px; color: #fff;"></span>
+        </div>
+    </div>
+
+    <div id="game-wrapper">
+        <canvas id="gameCanvas" width="800" height="500"></canvas>
+        
+        <div id="game-over-screen">
+            <div id="winner-text">HRÁČ 1 VYHRÁVÁ!</div>
+            <button id="restartBtn">HRÁT ZNOVU</button>
+        </div>
+    </div>
+
+    <div class="controls-hint">
+        Hráč 1: W/S = Pohyb, MEZERNÍK nebo D = Střelba | Hráč 2: Šipky Nahoru/Dolů = Pohyb, ENTER nebo Šipka Doleva = Střelba<br>
+        <span style="color: #00ff00;">Zelený Orb = ŠTÍT (10s)</span> | <span style="color: #ffaa00;">Oranžový Orb = DVOJITÁ ULTRA STŘELBA (5s)</span> | Žlutá krabice = Munice
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        const p1ScoreEl = document.getElementById('p1-score');
+        const p1AmmoEl = document.getElementById('p1-ammo');
+        const p1StatusEl = document.getElementById('p1-status');
+        const p2ScoreEl = document.getElementById('p2-score');
+        const p2AmmoEl = document.getElementById('p2-ammo');
+        const p2StatusEl = document.getElementById('p2-status');
+        const gameOverScreen = document.getElementById('game-over-screen');
+        const winnerText = document.getElementById('winner-text');
+        const restartBtn = document.getElementById('restartBtn');
+
+        const TANK_WIDTH = 40;
+        const TANK_HEIGHT = 60;
+        const BARREL_WIDTH = 25;
+        const BARREL_HEIGHT = 10;
+        const TANK_SPEED = 4;
+        const BULLET_SPEED = 7;
+        const MAX_AMMO = 20;
+        const WIN_SCORE = 10;
+        
+        const WALL_BLOCK_WIDTH = 20;
+        const WALL_BLOCK_HEIGHT = 20;
+
+        let player1, player2;
+        let bullets = [];
+        let wallBlocks = [];
+        let ammoPackages = [];
+        let orbs = [];
+        let particles = [];
+        let gameOver = false;
+        
+        let ammoSpawnTimer = 0;
+        let orbSpawnTimer = 0;
+
+        const keys = {};
+
+        window.addEventListener('keydown', (e) => {
+            keys[e.code] = true;
+            if(["Space", "ArrowUp", "ArrowDown", "Enter"].includes(e.code)) {
+                e.preventDefault();
+            }
+            if (!gameOver) {
+                if (e.code === 'Space' || e.code === 'KeyD') fireBullet(player1);
+                if (e.code === 'Enter' || e.code === 'ArrowLeft') fireBullet(player2);
+            }
+        });
+
+        window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+        restartBtn.addEventListener('click', initGame);
+
+        function initGame() {
+            player1 = {
+                x: 20, y: canvas.height / 2 - TANK_HEIGHT / 2,
+                width: TANK_WIDTH, height: TANK_HEIGHT,
+                color: '#00ffff', score: 0, ammo: MAX_AMMO, side: 'left',
+                shieldTime: 0, specialTime: 0
+            };
+
+            player2 = {
+                x: canvas.width - 20 - TANK_WIDTH, y: canvas.height / 2 - TANK_HEIGHT / 2,
+                width: TANK_WIDTH, height: TANK_HEIGHT,
+                color: '#ff00ff', score: 0, ammo: MAX_AMMO, side: 'right',
+                shieldTime: 0, specialTime: 0
+            };
+
+            bullets = [];
+            ammoPackages = [];
+            orbs = [];
+            particles = [];
+            ammoSpawnTimer = 0;
+            orbSpawnTimer = 0;
+            gameOver = false;
+            gameOverScreen.style.display = 'none';
+
+            wallBlocks = [];
+            const wallX = canvas.width / 2 - WALL_BLOCK_WIDTH / 2;
+            const blocksCount = canvas.height / WALL_BLOCK_HEIGHT;
+            
+            for (let i = 0; i < blocksCount; i++) {
+                wallBlocks.push({
+                    x: wallX, y: i * WALL_BLOCK_HEIGHT,
+                    width: WALL_BLOCK_WIDTH, height: WALL_BLOCK_HEIGHT,
+                    active: true, respawnTime: 0
+                });
+            }
+
+            updateUI();
+        }
+
+        function updateUI() {
+            p1ScoreEl.innerText = player1.score;
+            p1AmmoEl.innerText = player1.ammo;
+            p2ScoreEl.innerText = player2.score;
+            p2AmmoEl.innerText = player2.ammo;
+
+            let p1Status = [];
+            if (player1.shieldTime > 0) p1Status.push(`ŠTÍT (${Math.ceil(player1.shieldTime / 60)}s)`);
+            if (player1.specialTime > 0) p1Status.push(`ULTRA (${Math.ceil(player1.specialTime / 60)}s)`);
+            p1StatusEl.innerText = p1Status.join(" | ");
+
+            let p2Status = [];
+            if (player2.shieldTime > 0) p2Status.push(`ŠTÍT (${Math.ceil(player2.shieldTime / 60)}s)`);
+            if (player2.specialTime > 0) p2Status.push(`ULTRA (${Math.ceil(player2.specialTime / 60)}s)`);
+            p2StatusEl.innerText = p2Status.join(" | ");
+        }
+
+        function fireBullet(player) {
+            const isSpecialActive = player.specialTime > 0;
+
+            // Pokud nemá speciál a nemá náboje, nestřílí
+            if (!isSpecialActive && player.ammo <= 0) return;
+
+            // Odečítat munici pouze pokud BĚŽNÝ stav střelby
+            if (!isSpecialActive) {
+                player.ammo--;
+            }
+            
+            let bulletVx = player.side === 'left' ? BULLET_SPEED : -BULLET_SPEED;
+
+            if (isSpecialActive) {
+                // Generování dvou střel najednou (horní a dolní část tanku)
+                let yTop = player.y + 12;
+                let yBottom = player.y + player.height - 12;
+                let xPos = player.side === 'left' ? player.x + player.width + 10 : player.x - 10;
+
+                bullets.push({ x: xPos, y: yTop, radius: 5, vx: bulletVx, color: '#ffaa00', owner: player });
+                bullets.push({ x: xPos, y: yBottom, radius: 5, vx: bulletVx, color: '#ffaa00', owner: player });
+            } else {
+                // Klasická jedna střela z hlavní uprostřed tanku
+                let bulletX = player.side === 'left' ? player.x + player.width + BARREL_WIDTH : player.x - BARREL_WIDTH;
+                let bulletY = player.y + player.height / 2;
+
+                bullets.push({ x: bulletX, y: bulletY, radius: 4, vx: bulletVx, color: player.color, owner: player });
+            }
+
+            updateUI();
+        }
+
+        function createExplosion(x, y, color) {
+            for (let i = 0; i < 12; i++) {
+                particles.push({
+                    x: x, y: y,
+                    vx: (Math.random() - 0.5) * 4,
+                    vy: (Math.random() - 0.5) * 4,
+                    size: Math.random() * 4 + 2,
+                    color: color,
+                    life: 30
+                });
+            }
+        }
+
+        function spawnAmmoPackage() {
+            const isTop = Math.random() > 0.5;
+            const packageHeight = 25;
+            const packageWidth = 35;
+            const xPositions = [30, canvas.width - 30 - packageWidth];
+            const spawnX = xPositions[Math.floor(Math.random() * xPositions.length)];
+            const spawnY = isTop ? 15 : canvas.height - 15 - packageHeight;
+
+            if (!ammoPackages.some(p => Math.abs(p.x - spawnX) < 10 && Math.abs(p.y - spawnY) < 10)) {
+                ammoPackages.push({ x: spawnX, y: spawnY, width: packageWidth, height: packageHeight });
+            }
+        }
+
+        function spawnOrb() {
+            const type = Math.random() > 0.5 ? 'shield' : 'weapon';
+            const leftZone = Math.random() > 0.5;
+            let spawnX;
+            if (leftZone) {
+                spawnX = 100 + Math.random() * (canvas.width / 2 - 150);
+            } else {
+                spawnX = canvas.width / 2 + 50 + Math.random() * (canvas.width / 2 - 150);
+            }
+            const spawnY = 50 + Math.random() * (canvas.height - 100);
+
+            if (orbs.length < 2) {
+                orbs.push({ x: spawnX, y: spawnY, radius: 12, type: type });
+            }
+        }
+
+        function checkCollision(rect1, rect2) {
+            return rect1.x < rect2.x + rect2.width &&
+                   rect1.x + rect1.width > rect2.x &&
+                   rect1.y < rect2.y + rect2.height &&
+                   rect1.y + rect1.height > rect2.y;
+        }
+
+        function update() {
+            if (gameOver) return;
+
+            // Odpočet buffů (štítů a speciální střelby)
+            if (player1.shieldTime > 0) { player1.shieldTime--; if(player1.shieldTime === 0) updateUI(); }
+            if (player2.shieldTime > 0) { player2.shieldTime--; if(player2.shieldTime === 0) updateUI(); }
+            
+            if (player1.specialTime > 0) { player1.specialTime--; if(player1.specialTime === 0) updateUI(); }
+            if (player2.specialTime > 0) { player2.specialTime--; if(player2.specialTime === 0) updateUI(); }
+
+            // Pohyb tanků
+            if (keys['KeyW'] && player1.y > 0) player1.y -= TANK_SPEED;
+            if (keys['KeyS'] && player1.y < canvas.height - player1.height) player1.y += TANK_SPEED;
+            if (keys['ArrowUp'] && player2.y > 0) player2.y -= TANK_SPEED;
+            if (keys['ArrowDown'] && player2.y < canvas.height - player2.height) player2.y += TANK_SPEED;
+
+            // Regenerace zdi (20 sekund)
+            wallBlocks.forEach(block => {
+                if (!block.active) {
+                    block.respawnTime--;
+                    if (block.respawnTime <= 0) {
+                        block.active = true;
+                        createExplosion(block.x + block.width/2, block.y + block.height/2, '#b52b00');
+                    }
+                }
+            });
+
+            // Částice
+            for (let i = particles.length - 1; i >= 0; i--) {
+                let p = particles[i];
+                p.x += p.vx; p.y += p.vy; p.life--;
+                if (p.life <= 0) particles.splice(i, 1);
+            }
+
+            // Střely
+            for (let i = bullets.length - 1; i >= 0; i--) {
+                let b = bullets[i];
+                b.x += b.vx;
+
+                if (b.x < 0 || b.x > canvas.width) {
+                    bullets.splice(i, 1);
+                    continue;
+                }
+
+                let bulletRect = { x: b.x - b.radius, y: b.y - b.radius, width: b.radius * 2, height: b.radius * 2 };
+
+                // Kolize střely s Orbem
+                let hitOrb = false;
+                for (let j = orbs.length - 1; j >= 0; j--) {
+                    let orb = orbs[j];
+                    let dist = Math.hypot(b.x - orb.x, b.y - orb.y);
+                    if (dist < b.radius + orb.radius) {
+                        createExplosion(orb.x, orb.y, orb.type === 'shield' ? '#00ff00' : '#ffaa00');
+                        if (orb.type === 'shield') {
+                            b.owner.shieldTime = 600; // 10s
+                        } else {
+                            b.owner.specialTime = 300; // 5s dvojitá střelba & nekonečno nábojů
+                        }
+                        orbs.splice(j, 1);
+                        hitOrb = true;
+                        updateUI();
+                        break;
+                    }
+                }
+                if (hitOrb) {
+                    bullets.splice(i, 1);
+                    continue;
+                }
+
+                // Kolize se stěnou
+                let hitWall = false;
+                for (let j = 0; j < wallBlocks.length; j++) {
+                    let block = wallBlocks[j];
+                    if (block.active && checkCollision(bulletRect, block)) {
+                        block.active = false;
+                        block.respawnTime = 1200; // 20s na obnovu
+                        createExplosion(block.x + block.width / 2, block.y + block.height / 2, '#b52b00');
+                        hitWall = true;
+                        break;
+                    }
+                }
+
+                if (hitWall) {
+                    bullets.splice(i, 1);
+                    continue;
+                }
+
+                // Kolize s tanky
+                if (b.owner.side === 'right' && checkCollision(bulletRect, player1)) {
+                    createExplosion(b.x, b.y, player1.color);
+                    if (player1.shieldTime <= 0) {
+                        player2.score++;
+                        updateUI();
+                        checkWinCondition();
+                    } else {
+                        createExplosion(player1.x + player1.width/2, player1.y + player1.height/2, '#00ff00');
+                    }
+                    bullets.splice(i, 1);
+                    continue;
+                }
+
+                if (b.owner.side === 'left' && checkCollision(bulletRect, player2)) {
+                    createExplosion(b.x, b.y, player2.color);
+                    if (player2.shieldTime <= 0) {
+                        player1.score++;
+                        updateUI();
+                        checkWinCondition();
+                    } else {
+                        createExplosion(player2.x + player2.width/2, player2.y + player2.height/2, '#00ff00');
+                    }
+                    bullets.splice(i, 1);
+                    continue;
+                }
+            }
+
+            // Sbírání munice
+            for (let i = ammoPackages.length - 1; i >= 0; i--) {
+                let p = ammoPackages[i];
+                if (checkCollision(player1, p)) { player1.ammo = MAX_AMMO; ammoPackages.splice(i, 1); updateUI(); }
+                else if (checkCollision(player2, p)) { player2.ammo = MAX_AMMO; ammoPackages.splice(i, 1); updateUI(); }
+            }
+
+            // Časovače spawnování
+            ammoSpawnTimer++;
+            if (ammoSpawnTimer > 250) {
+                if (ammoPackages.length < 3) spawnAmmoPackage();
+                ammoSpawnTimer = 0;
+            }
+
+            orbSpawnTimer++;
+            if (orbSpawnTimer > 400) {
+                if (orbs.length < 2) spawnOrb();
+                orbSpawnTimer = 0;
+            }
+        }
+
+        function checkWinCondition() {
+            if (player1.score >= WIN_SCORE) endGame("HRÁČ 1 VYHRÁVÁ!");
+            else if (player2.score >= WIN_SCORE) endGame("HRÁČ 2 VYHRÁVÁ!");
+        }
+
+        function endGame(text) {
+            gameOver = true;
+            winnerText.innerText = text;
+            gameOverScreen.style.display = 'flex';
+        }
+
+        function draw() {
+            ctx.fillStyle = '#000000';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Mřížka
+            ctx.strokeStyle = '#111111';
+            ctx.lineWidth = 1;
+            for (let i = 0; i < canvas.width; i += 40) {
+                ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, canvas.height); ctx.stroke();
+            }
+            for (let j = 0; j < canvas.height; j += 40) {
+                ctx.beginPath(); ctx.moveTo(0, j); ctx.lineTo(canvas.width, j); ctx.stroke();
+            }
+
+            // Vykreslení zdi
+            ctx.fillStyle = '#b52b00';
+            ctx.strokeStyle = '#000000';
+            ctx.lineWidth = 2;
+            wallBlocks.forEach(block => {
+                if (block.active) {
+                    ctx.fillRect(block.x, block.y, block.width, block.height);
+                    ctx.strokeRect(block.x, block.y, block.width, block.height);
+                    ctx.fillStyle = '#ff6633';
+                    ctx.fillRect(block.x + 2, block.y + 2, 4, 4);
+                    ctx.fillStyle = '#b52b00';
+                }
+            });
+
+            // Vykreslení balíčků munice
+            ammoPackages.forEach(p => {
+                ctx.fillStyle = '#ffff00';
+                ctx.fillRect(p.x, p.y, p.width, p.height);
+                ctx.fillStyle = '#000000';
+                ctx.fillRect(p.x + 7, p.y + 5, 4, 15);
+                ctx.fillRect(p.x + 15, p.y + 5, 4, 15);
+                ctx.fillRect(p.x + 23, p.y + 5, 4, 15);
+            });
+
+            // Vykreslení Orbů
+            orbs.forEach(orb => {
+                ctx.fillStyle = orb.type === 'shield' ? '#00ff00' : '#ffaa00';
+                ctx.shadowColor = ctx.fillStyle;
+                ctx.shadowBlur = 10;
+                ctx.beginPath();
+                ctx.arc(orb.x, orb.y, orb.radius, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#ffffff';
+                ctx.fillRect(orb.x - 3, orb.y - 3, 6, 6);
+                ctx.shadowBlur = 0;
+            });
+
+            // Částice
+            particles.forEach(p => {
+                ctx.fillStyle = p.color;
+                ctx.fillRect(p.x, p.y, p.size, p.size);
+            });
+
+            // Tank 1
+            ctx.fillStyle = player1.color;
+            ctx.fillRect(player1.x, player1.y, player1.width, player1.height);
+            
+            // Alternativní vzhled hlavní, pokud má aktivní ultra střelbu
+            if (player1.specialTime > 0) {
+                ctx.fillStyle = '#ffaa00';
+                ctx.fillRect(player1.x + player1.width, player1.y + 8, BARREL_WIDTH - 5, BARREL_HEIGHT);
+                ctx.fillRect(player1.x + player1.width, player1.y + player1.height - 18, BARREL_WIDTH - 5, BARREL_HEIGHT);
+            } else {
+                ctx.fillRect(player1.x + player1.width, player1.y + (player1.height / 2) - (BARREL_HEIGHT / 2), BARREL_WIDTH, BARREL_HEIGHT);
+            }
+            
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(player1.x - 4, player1.y, 4, player1.height);
+            
+            if (player1.shieldTime > 0) {
+                ctx.strokeStyle = '#00ff00'; ctx.lineWidth = 3;
+                ctx.strokeRect(player1.x - 8, player1.y - 8, player1.width + 16, player1.height + 16);
+            }
+
+            // Tank 2
+            ctx.fillStyle = player2.color;
+            ctx.fillRect(player2.x, player2.y, player2.width, player2.height);
+            
+            if (player2.specialTime > 0) {
+                ctx.fillStyle = '#ffaa00';
+                ctx.fillRect(player2.x - BARREL_WIDTH + 5, player2.y + 8, BARREL_WIDTH - 5, BARREL_HEIGHT);
+                ctx.fillRect(player2.x - BARREL_WIDTH + 5, player2.y + player2.height - 18, BARREL_WIDTH - 5, BARREL_HEIGHT);
+            } else {
+                ctx.fillRect(player2.x - BARREL_WIDTH, player2.y + (player2.height / 2) - (BARREL_HEIGHT / 2), BARREL_WIDTH, BARREL_HEIGHT);
+            }
+            
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(player2.x + player2.width, player2.y, 4, player2.height);
+            
+            if (player2.shieldTime > 0) {
+                ctx.strokeStyle = '#00ff00'; ctx.lineWidth = 3;
+                ctx.strokeRect(player2.x - 8, player2.y - 8, player2.width + 16, player2.height + 16);
+            }
+
+            // Střely
+            bullets.forEach(b => {
+                ctx.fillStyle = b.color;
+                ctx.beginPath();
+                ctx.arc(b.x, b.y, b.radius, 0, Math.PI * 2);
+                ctx.fill();
+            });
+        }
+
+        function gameLoop() {
+            update();
+            draw();
+            requestAnimationFrame(gameLoop);
+        }
+
+        initGame();
+        gameLoop();
+    </script>
+</body>
+</html>
